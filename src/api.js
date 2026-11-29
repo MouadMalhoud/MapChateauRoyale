@@ -26,7 +26,9 @@ const failIf = (message) => {
   if (message) throw new Error(message);
 };
 
-const LOGIN_DOMAIN = 'example.com';
+// Supabase refuse les domaines sans serveur de messagerie (ex. example.com) : on prend un domaine « noreply ».
+// Ne plus jamais changer cette valeur : tous les comptes existants en dépendent.
+const LOGIN_DOMAIN = 'noreply.github.com';
 const toEmail = (login) => (login.includes('@') ? login.trim() : `${login.trim().toLowerCase()}@${LOGIN_DOMAIN}`);
 
 /** Création de compte : le code et le nom d'utilisateur sont validés AVANT de créer le compte (5 essais / 15 min). */
