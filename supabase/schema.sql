@@ -4,7 +4,8 @@
 create table members (
   id   uuid primary key references auth.users on delete cascade,
   name text not null check (length(trim(name)) between 1 and 40),
-  role text not null default 'member' check (role in ('member', 'admin'))
+  role text not null default 'member' check (role in ('member', 'admin')),
+  active boolean not null default true  -- false = accès retiré, sans perdre ses notes ni son historique
 );
 
 create table pins (
@@ -56,11 +57,11 @@ insert into settings values ('team_code', 'CHANGE-MOI');
 -- ───────── Rôles ─────────
 create function is_member() returns boolean
 language sql stable security definer set search_path = public
-as $$ select exists (select 1 from members where id = auth.uid()) $$;
+as $$ select exists (select 1 from members where id = auth.uid() and active) $$;
 
 create function is_admin() returns boolean
 language sql stable security definer set search_path = public
-as $$ select exists (select 1 from members where id = auth.uid() and role = 'admin') $$;
+as $$ select exists (select 1 from members where id = auth.uid() and role = 'admin' and active) $$;
 
 -- Un collègue rejoint l'équipe avec le code ; le code n'est jamais lisible côté client.
 create function join_team(p_name text, p_code text) returns void

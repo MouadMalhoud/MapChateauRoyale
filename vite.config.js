@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
 
-// Le site est servi sous https://<user>.github.io/MapChateauRoyal/
-export default defineConfig({ base: '/MapChateauRoyal/' });
+// Chemins relatifs : le site fonctionne sous n'importe quelle adresse
+// (https://<user>.github.io/<nom-du-depot>/ ou localhost), quel que soit le nom du dépôt.
+export default defineConfig({ base: './' });

@@ -16,7 +16,7 @@ const removeRow = async (table, id) => unwrap(await supabase.from(table).delete(
 export async function currentMember() {
   const id = await userId();
   if (!id) return null;
-  return unwrap(await supabase.from('members').select('*').eq('id', id).maybeSingle());
+  return unwrap(await supabase.from('members').select('*').eq('id', id).eq('active', true).maybeSingle());
 }
 
 export async function joinTeam(name, code) {
