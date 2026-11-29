@@ -1,4 +1,4 @@
-import { el, safe } from './ui.js';
+import { el, safe, logo } from './ui.js';
 import { joinTeam, signInAdmin } from './api.js';
 
 // Chaque mode de connexion = ses champs + son action (ajouter un mode ne touche pas au reste).
@@ -37,7 +37,7 @@ export function renderLogin(root, onLogin, modeName = 'member') {
         onLogin(await mode.submit(Object.fromEntries(new FormData(form))));
       }),
     },
-    el('div', { class: 'brand-bar' }),
+    el('div', { class: 'login-head' }, logo(), el('div', { class: 'brand-bar' })),
     el('h1', {}, 'Château Royal'),
     el('h2', {}, mode.title),
     ...mode.fields.map((field) =>

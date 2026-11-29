@@ -7,11 +7,16 @@ export function el(tag, props = {}, ...children) {
     if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value);
     else if (key === 'class') node.className = value;
     else if (key === 'style') Object.assign(node.style, value);
+    else if (key.startsWith('data-')) node.setAttribute(key, value);
     else node[key] = value;
   }
   node.append(...children.flat().filter((child) => child != null && child !== false));
   return node;
 }
+
+/** Logo FestivalM (version claire : à poser sur fond foncé). */
+export const logo = () =>
+  el('img', { class: 'logo', src: `${import.meta.env.BASE_URL}logo.webp`, alt: 'FestivalM' });
 
 /** Enveloppe un gestionnaire async : toute erreur est affichée à l'utilisateur. */
 export const safe =

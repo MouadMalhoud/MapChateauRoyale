@@ -1,4 +1,4 @@
-import { el, safe } from './ui.js';
+import { el, safe, logo } from './ui.js';
 import { listPins, addPin } from './api.js';
 import { openPhotoViewer } from './photoView.js';
 import { openHistory } from './historyView.js';
@@ -29,16 +29,18 @@ export function renderPlan(root, member, onLogout) {
   const renderPin = (pin) =>
     el('button', {
       class: 'pin',
-      title: pin.label,
+      'data-label': pin.label,
+      ariaLabel: pin.label,
       style: { left: `${pin.x * 100}%`, top: `${pin.y * 100}%` },
       onClick: safe(async (event) => {
         event.stopPropagation();
-        await openPhotoViewer(pin, member, draw);
+        await openPhotoViewer({ member, pin, onPinDeleted: draw });
       }),
     });
 
   const drawHeader = () =>
     header.replaceChildren(
+      logo(),
       el('h1', {}, 'Château Royal'),
       el(
         'nav',
@@ -72,6 +74,7 @@ export function renderPlan(root, member, onLogout) {
             },
             state.adding ? 'Cliquez sur le plan…' : '+ Point',
           ),
+        el('button', { class: 'btn', onClick: safe(() => openPhotoViewer({ member })) }, 'Galerie'),
         el('button', { class: 'btn', onClick: safe(() => openHistory()) }, 'Historique'),
         el('span', { class: 'who' }, member.name),
         el('button', { class: 'link', onClick: onLogout }, 'Quitter'),

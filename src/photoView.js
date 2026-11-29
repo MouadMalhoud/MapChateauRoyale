@@ -6,11 +6,14 @@ import { openHistory } from './historyView.js';
 
 const UNSAVED = 'Dessin non enregistré. Continuer quand même ?';
 
-/** Fenêtre d'un point : photos, dessin, notes, et outils admin. */
-export async function openPhotoViewer(pin, member, onPinDeleted) {
-  const isAdmin = member.role === 'admin';
+/**
+ * Visionneuse de photos : celles d'un point (`pin` fourni, avec outils admin)
+ * ou la galerie qui parcourt les photos de tous les points (sans `pin`).
+ */
+export async function openPhotoViewer({ member, pin = null, onPinDeleted = () => {} }) {
+  const isAdmin = member.role === 'admin' && pin !== null;
   const content = el('div', { class: 'viewer' });
-  let photos = await listPhotos(pin.id);
+  let photos = await listPhotos(pin?.id);
   let index = 0;
   let editor = null;
 
@@ -23,7 +26,7 @@ export async function openPhotoViewer(pin, member, onPinDeleted) {
     const photo = photos[index];
     if (!photo) {
       editor = null;
-      content.replaceChildren(header(), el('p', { class: 'empty' }, 'Aucune photo pour ce point.'), adminTools());
+      content.replaceChildren(header(), el('p', { class: 'empty' }, 'Aucune photo.'));
       return;
     }
     const layers = await listDrawings(photo.id);
@@ -31,25 +34,54 @@ export async function openPhotoViewer(pin, member, onPinDeleted) {
     const notes = await createNotesPanel(photo.id, member);
     content.replaceChildren(
       header(photo),
-      el('div', { class: 'viewer-main' }, el('div', {}, editor.element, navigation()), notes),
-      adminTools(photo),
+      el('div', { class: 'viewer-main' }, editor.stage, el('aside', { class: 'sidebar' }, editor.tools, strip(), notes)),
     );
+    content.querySelector('.thumb.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
+
+  const title = (photo) => (photo ? `Étage ${photo.pin.floor} · ${photo.pin.label}` : (pin?.label ?? 'Galerie'));
 
   const header = (photo) =>
     el(
       'div',
       { class: 'viewer-head' },
-      el('h2', {}, pin.label, photo && el('small', {}, ` ${index + 1}/${photos.length}`)),
-      photo && el('button', { class: 'btn', onClick: safe(() => openHistory(photo.id)) }, 'Historique'),
+      el('h2', {}, title(photo)),
+      el(
+        'div',
+        { class: 'head-actions' },
+        photo && el('button', { class: 'btn', onClick: safe(() => openHistory(photo.id)) }, 'Historique'),
+        ...adminTools(photo),
+      ),
     );
 
-  const navigation = () =>
+  // Flèches + aperçus (colonne de droite) : accès direct à n'importe quelle photo.
+  const step = (delta) => safe(() => show(index + delta));
+
+  const strip = () =>
+    photos.length > 1 &&
     el(
       'div',
-      { class: 'nav' },
-      el('button', { class: 'btn', disabled: index === 0, onClick: safe(() => show(index - 1)) }, '← Précédente'),
-      el('button', { class: 'btn', disabled: index >= photos.length - 1, onClick: safe(() => show(index + 1)) }, 'Suivante →'),
+      { class: 'strip' },
+      el(
+        'div',
+        { class: 'strip-nav' },
+        el('button', { class: 'btn', title: 'Précédente', disabled: index === 0, onClick: step(-1) }, '←'),
+        el('span', {}, `Photo ${index + 1} / ${photos.length}`),
+        el('button', { class: 'btn', title: 'Suivante', disabled: index === photos.length - 1, onClick: step(1) }, '→'),
+      ),
+      el(
+        'div',
+        { class: 'thumbs' },
+        ...photos.map((photo, position) =>
+          el('img', {
+            class: `thumb${position === index ? ' active' : ''}`,
+            src: photoUrl(photo.path),
+            alt: `Photo ${position + 1}`,
+            loading: 'lazy',
+            onClick: safe(() => show(position)),
+          }),
+        ),
+      ),
     );
 
   const reloadAfter = (action) =>
@@ -60,7 +92,7 @@ export async function openPhotoViewer(pin, member, onPinDeleted) {
     });
 
   const adminTools = (photo) => {
-    if (!isAdmin) return null;
+    if (!isAdmin) return [];
     const label = el('span', {}, 'Ajouter des photos');
     const picker = el('input', {
       type: 'file',
@@ -70,9 +102,7 @@ export async function openPhotoViewer(pin, member, onPinDeleted) {
         await uploadPhotos(pin.id, [...event.target.files], (done, total) => (label.textContent = `Envoi ${done}/${total}…`));
       }),
     });
-    return el(
-      'div',
-      { class: 'admin-tools' },
+    return [
       el('label', { class: 'btn admin' }, label, picker),
       photo &&
         el(
@@ -101,7 +131,7 @@ export async function openPhotoViewer(pin, member, onPinDeleted) {
         },
         'Supprimer le point',
       ),
-    );
+    ];
   };
 
   await show(0);

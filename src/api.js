@@ -51,8 +51,15 @@ export async function deletePin(id) {
 }
 
 // ── Photos ──
-export const listPhotos = async (pinId) =>
-  unwrap(await supabase.from('photos').select('*').eq('pin_id', pinId).order('created_at'));
+const byPlace = (a, b) => a.pin.floor - b.pin.floor || a.pin.label.localeCompare(b.pin.label);
+
+/** Photos d'un point, ou de tous les points (étage puis nom du point) si `pinId` est absent. */
+export async function listPhotos(pinId) {
+  let query = supabase.from('photos').select('*, pin:pins(label, floor)').order('created_at');
+  if (pinId) query = query.eq('pin_id', pinId);
+  const photos = unwrap(await query);
+  return pinId ? photos : photos.sort(byPlace);
+}
 
 export const photoUrl = (path) => storage().getPublicUrl(path).data.publicUrl;
 

@@ -44,5 +44,5 @@ export async function createNotesPanel(photoId, member) {
   });
 
   await refresh();
-  return el('aside', { class: 'notes-panel' }, el('h3', {}, 'Notes'), list, input, el('button', { class: 'btn', onClick: submit }, 'Ajouter'));
+  return el('section', { class: 'notes-panel' }, el('h3', {}, 'Notes'), list, input, el('button', { class: 'btn', onClick: submit }, 'Ajouter'));
 }
