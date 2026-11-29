@@ -1,32 +1,41 @@
 import { el, safe, logo } from './ui.js';
-import { joinTeam, signInAdmin } from './api.js';
+import { register, login } from './api.js';
 
-// Chaque mode de connexion = ses champs + son action (ajouter un mode ne touche pas au reste).
+// Chaque mode = ses champs + son action (ajouter un mode ne touche pas au reste).
 const MODES = {
-  member: {
-    title: 'Rejoindre l’équipe',
+  login: {
+    title: 'Connexion',
     fields: [
-      { name: 'name', label: 'Prénom', type: 'text' },
-      { name: 'code', label: 'Code d’équipe', type: 'text' },
+      { name: 'username', label: 'Nom d’utilisateur', type: 'text', autocomplete: 'username' },
+      { name: 'password', label: 'Mot de passe', type: 'password', autocomplete: 'current-password' },
     ],
-    submit: ({ name, code }) => joinTeam(name, code),
-    switchLabel: 'Accès administrateur',
+    submit: ({ username, password }) => login(username, password),
+    switchTo: 'register',
+    switchLabel: 'Première visite ? Créer mon compte',
   },
-  admin: {
-    title: 'Administrateur',
+  register: {
+    title: 'Créer mon compte',
     fields: [
-      { name: 'email', label: 'Courriel', type: 'email' },
-      { name: 'password', label: 'Mot de passe', type: 'password' },
+      {
+        name: 'username',
+        label: 'Nom d’utilisateur (sans espace ni accent)',
+        type: 'text',
+        autocomplete: 'username',
+        pattern: '[A-Za-z0-9._\\-]{3,30}',
+        title: '3 à 30 caractères : lettres, chiffres, point, tiret, tiret bas',
+      },
+      { name: 'password', label: 'Mot de passe (8 caractères min.)', type: 'password', minLength: 8, autocomplete: 'new-password' },
+      { name: 'code', label: 'Code d’équipe', type: 'text', autocomplete: 'off' },
     ],
-    submit: ({ email, password }) => signInAdmin(email, password),
-    switchLabel: 'Retour',
+    submit: ({ username, password, code }) => register(username, password, code),
+    switchTo: 'login',
+    switchLabel: 'J’ai déjà un compte',
   },
 };
 
-/** Écran de connexion. `onLogin(member)` est appelé une fois connecté. */
-export function renderLogin(root, onLogin, modeName = 'member') {
+/** Écran de connexion / création de compte. `onLogin(member)` est appelé une fois connecté. */
+export function renderLogin(root, onLogin, modeName = 'login') {
   const mode = MODES[modeName];
-  const otherMode = modeName === 'member' ? 'admin' : 'member';
 
   const form = el(
     'form',
@@ -40,11 +49,9 @@ export function renderLogin(root, onLogin, modeName = 'member') {
     el('div', { class: 'login-head' }, logo(), el('div', { class: 'brand-bar' })),
     el('h1', {}, 'Château Royal'),
     el('h2', {}, mode.title),
-    ...mode.fields.map((field) =>
-      el('label', {}, field.label, el('input', { name: field.name, type: field.type, required: true })),
-    ),
+    ...mode.fields.map(({ label, ...input }) => el('label', {}, label, el('input', { ...input, required: true }))),
     el('button', { class: 'btn', type: 'submit' }, 'Entrer'),
-    el('button', { class: 'link', type: 'button', onClick: () => renderLogin(root, onLogin, otherMode) }, mode.switchLabel),
+    el('button', { class: 'link', type: 'button', onClick: () => renderLogin(root, onLogin, mode.switchTo) }, mode.switchLabel),
   );
   root.replaceChildren(form);
 }

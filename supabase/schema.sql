@@ -54,6 +54,14 @@ create table history (
 create table settings (key text primary key, value text not null);
 insert into settings values ('team_code', 'CHANGE-MOI');
 
+-- Essais de code ratés, pour limiter les tentatives (voir check_signup). Illisible côté client.
+create table code_attempts (
+  ip text not null,
+  at timestamptz not null default now()
+);
+create index on code_attempts (ip, at);
+alter table code_attempts enable row level security;
+
 -- ───────── Rôles ─────────
 create function is_member() returns boolean
 language sql stable security definer set search_path = public
@@ -63,17 +71,51 @@ create function is_admin() returns boolean
 language sql stable security definer set search_path = public
 as $$ select exists (select 1 from members where id = auth.uid() and role = 'admin' and active) $$;
 
--- Un collègue rejoint l'équipe avec le code ; le code n'est jamais lisible côté client.
-create function join_team(p_name text, p_code text) returns void
+-- Vérifie un code d'équipe et un nom d'utilisateur ; renvoie un message d'erreur, ou null si tout va bien.
+-- (Elle renvoie le message au lieu de lever une erreur : une erreur annulerait l'enregistrement de l'essai raté.)
+-- Limite : 5 codes erronés par adresse IP sur 15 minutes. Appelable avant la création du compte.
+create function check_signup(p_name text, p_code text) returns text
 language plpgsql security definer set search_path = public
 as $$
+declare
+  v_headers json := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::json;
+  v_ip      text := coalesce(v_headers->>'cf-connecting-ip', v_headers->>'x-real-ip',
+                             split_part(v_headers->>'x-forwarded-for', ',', 1), 'inconnu');
+  v_failed  int;
 begin
-  if auth.uid() is null then raise exception 'Non connecté'; end if;
-  if trim(p_code) is distinct from (select value from settings where key = 'team_code') then
-    raise exception 'Code d''équipe invalide';
+  select count(*) into v_failed from code_attempts where ip = v_ip and at > now() - interval '15 minutes';
+  if v_failed >= 5 then
+    return 'Trop d''essais. Réessaie dans 15 minutes.';
   end if;
+
+  if trim(p_code) is distinct from (select value from settings where key = 'team_code') then
+    insert into code_attempts (ip) values (v_ip);
+    delete from code_attempts where at < now() - interval '1 day';
+    return format('Code d''équipe invalide. Essais restants : %s', 4 - v_failed);
+  end if;
+  if trim(p_name) !~ '^[A-Za-z0-9._-]{3,30}$' then
+    return 'Nom d''utilisateur invalide (3 à 30 caractères : lettres, chiffres, . _ -)';
+  end if;
+  if exists (select 1 from members where lower(name) = lower(trim(p_name)) and id is distinct from auth.uid()) then
+    return 'Ce nom d''utilisateur est déjà pris';
+  end if;
+  return null;
+end
+$$;
+
+-- Le compte vient d'être créé : il rejoint l'équipe. Renvoie un message d'erreur, ou null en cas de succès.
+create function join_team(p_name text, p_code text) returns text
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_error text;
+begin
+  if auth.uid() is null then return 'Non connecté'; end if;
+  v_error := check_signup(p_name, p_code);
+  if v_error is not null then return v_error; end if;
   insert into members (id, name) values (auth.uid(), trim(p_name))
   on conflict (id) do update set name = excluded.name;
+  return null;
 end
 $$;
 

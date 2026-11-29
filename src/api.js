@@ -19,18 +19,33 @@ export async function currentMember() {
   return unwrap(await supabase.from('members').select('*').eq('id', id).eq('active', true).maybeSingle());
 }
 
-export async function joinTeam(name, code) {
-  if (!(await userId())) unwrap(await supabase.auth.signInAnonymously());
-  unwrap(await supabase.rpc('join_team', { p_name: name, p_code: code }));
+// Supabase exige un courriel : on le fabrique à partir du nom d'utilisateur (aucun courriel n'est envoyé).
+// Une saisie contenant déjà « @ » (ex. le compte admin) est utilisée telle quelle.
+// Les fonctions SQL de création de compte renvoient un message d'erreur (ou null si tout va bien).
+const failIf = (message) => {
+  if (message) throw new Error(message);
+};
+
+const LOGIN_DOMAIN = 'example.com';
+const toEmail = (login) => (login.includes('@') ? login.trim() : `${login.trim().toLowerCase()}@${LOGIN_DOMAIN}`);
+
+/** Création de compte : le code et le nom d'utilisateur sont validés AVANT de créer le compte (5 essais / 15 min). */
+export async function register(username, password, code) {
+  failIf(unwrap(await supabase.rpc('check_signup', { p_name: username, p_code: code })));
+  const { data, error } = await supabase.auth.signUp({ email: toEmail(username), password });
+  if (error?.code === 'user_already_exists') throw new Error('Ce nom d’utilisateur est déjà pris.');
+  if (error) throw error;
+  if (!data.session) throw new Error('Supabase attend une confirmation par courriel : désactive « Confirm email » dans Authentication.');
+  failIf(unwrap(await supabase.rpc('join_team', { p_name: username, p_code: code })));
   return currentMember();
 }
 
-export async function signInAdmin(email, password) {
-  unwrap(await supabase.auth.signInWithPassword({ email, password }));
+export async function login(username, password) {
+  unwrap(await supabase.auth.signInWithPassword({ email: toEmail(username), password }));
   const member = await currentMember();
-  if (member?.role !== 'admin') {
+  if (!member) {
     await signOut();
-    throw new Error('Compte non autorisé');
+    throw new Error('Accès refusé : crée ton compte avec le code d’équipe, ou contacte l’admin.');
   }
   return member;
 }
