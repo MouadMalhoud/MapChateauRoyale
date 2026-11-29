@@ -1,0 +1,6 @@
+node_modules
+dist
+converted
+.DS_Store
+Assets/*.HEIC
+Assets/*.heic
