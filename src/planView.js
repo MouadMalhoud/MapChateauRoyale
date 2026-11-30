@@ -1,6 +1,7 @@
 import { el, safe, logo } from './ui.js';
 import { listPins, addPin, listPlanDrawings, savePlanDrawing } from './api.js';
-import { createDrawingEditor, UNSAVED_WARNING } from './drawing.js';
+import { createDrawingEditor } from './drawing.js';
+import { confirmLeave } from './unsavedDialog.js';
 import { isAdmin, canDraw } from './roles.js';
 import { openPhotoViewer } from './photoView.js';
 import { openHistory } from './historyView.js';
@@ -18,7 +19,7 @@ export function renderPlan(root, member, onLogout) {
   const pinLayer = el('div', { class: 'pins' });
   const plan = el('div', { class: 'plan', onClick: safe(onPlanClick) });
 
-  const canLeave = () => !editor?.isDirty() || confirm(UNSAVED_WARNING);
+  const canLeave = () => confirmLeave(editor);
 
   async function onPlanClick(event) {
     if (!state.adding) return;
@@ -49,8 +50,11 @@ export function renderPlan(root, member, onLogout) {
 
   // Un seul mode à la fois : ajouter un point OU dessiner.
   const toggleMode = (mode) =>
-    safe(() => {
-      if (mode === 'drawing' && state.drawing && !canLeave()) return;
+    safe(async () => {
+      if (mode === 'drawing' && state.drawing) {
+        if (!(await canLeave())) return;
+        if (editor.isDirty()) await loadFloor(); // dessin abandonné : on revient à la version enregistrée
+      }
       const other = mode === 'adding' ? 'drawing' : 'adding';
       state[mode] = !state[mode];
       if (state[mode]) state[other] = false;
@@ -73,7 +77,7 @@ export function renderPlan(root, member, onLogout) {
             {
               class: `tab${floor === state.floor ? ' active' : ''}`,
               onClick: safe(async () => {
-                if (floor === state.floor || !canLeave()) return;
+                if (floor === state.floor || !(await canLeave())) return;
                 state.floor = floor;
                 await loadFloor();
               }),
@@ -86,11 +90,11 @@ export function renderPlan(root, member, onLogout) {
         'div',
         { class: 'bar-actions' },
         isAdmin(member) && modeButton('adding', ' admin', '+ Point', 'Cliquez sur le plan…'),
-        canDraw(member) && modeButton('drawing', '', 'Dessiner', 'Terminer le dessin'),
+        canDraw(member) && modeButton('drawing', '', 'Dessiner', 'Sortir du mode dessin'),
         el('button', { class: 'btn', onClick: safe(() => openPhotoViewer({ member })) }, 'Galerie'),
         el('button', { class: 'btn', onClick: safe(() => openHistory()) }, 'Historique'),
         el('span', { class: 'who' }, member.name),
-        el('button', { class: 'link', onClick: () => canLeave() && onLogout() }, 'Quitter'),
+        el('button', { class: 'link', onClick: safe(async () => (await canLeave()) && onLogout()) }, 'Quitter'),
       ),
     );
 

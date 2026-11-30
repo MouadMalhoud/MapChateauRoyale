@@ -64,6 +64,9 @@ time { margin-left: 0.5rem; font-size: 0.8rem; color: var(--muted); }
 /* Fenêtres */
 .overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 0.5rem; background: #000a; }
 .modal { position: relative; width: 100%; max-width: 1800px; max-height: 98vh; padding: 0.75rem; overflow: auto; background: var(--card); border-radius: var(--radius); }
+.overlay:has(.unsaved) .modal { max-width: 460px; }
+.unsaved { display: grid; gap: 1rem; padding: 0.5rem 0.5rem 0.25rem; }
+.unsaved-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .close { position: absolute; top: 0.2rem; right: 0.7rem; border: 0; background: none; font-size: 1.8rem; cursor: pointer; }
 
 /* Visionneuse : la photo prend toute la hauteur, outils / aperçus / notes à droite */
@@ -81,6 +84,10 @@ canvas.readonly { pointer-events: none; }
 .toolbar { display: flex; flex-direction: column; gap: 0.4rem; }
 .tool-row, .layers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .toolbar .btn { padding: 0.35rem 0.65rem; font-size: 0.9rem; }
+.toolbar .btn.save { width: 100%; padding: 0.7rem; font-size: 1.05rem; background: var(--burgundy); }
+.toolbar .btn.save:not(:disabled) { animation: pulse 1.4s infinite; }
+.toolbar .btn.save:disabled { background: var(--teal); opacity: 0.7; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffc20e; } 50% { box-shadow: 0 0 0 7px #ffc20e55; } }
 .swatch { width: 30px; height: 30px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: inset 0 0 0 1px #0004; cursor: pointer; }
 .swatch.active { outline: 3px solid var(--ink); }
 .layers { margin-top: 0.4rem; font-size: 0.9rem; color: var(--muted); }

@@ -1,6 +1,7 @@
 import { el, safe, openModal } from './ui.js';
 import { listPhotos, listDrawings, saveDrawing, photoUrl, uploadPhotos, deletePhoto, deletePin } from './api.js';
-import { createDrawingEditor, UNSAVED_WARNING } from './drawing.js';
+import { createDrawingEditor } from './drawing.js';
+import { confirmLeave } from './unsavedDialog.js';
 import { isAdmin, canDraw } from './roles.js';
 import { createNotesPanel } from './notesPanel.js';
 import { openHistory } from './historyView.js';
@@ -16,11 +17,11 @@ export async function openPhotoViewer({ member, pin = null, onPinDeleted = () =>
   let index = 0;
   let editor = null;
 
-  const canLeave = () => !editor?.isDirty() || confirm(UNSAVED_WARNING);
+  const canLeave = () => confirmLeave(editor);
   const close = openModal(content, { canClose: canLeave });
 
   const show = async (target) => {
-    if (!canLeave()) return;
+    if (!(await canLeave())) return;
     index = target;
     const photo = photos[index];
     if (!photo) {

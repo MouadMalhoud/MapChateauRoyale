@@ -1,8 +1,6 @@
 import { el, safe } from './ui.js';
 import { createUndoStack } from './undoStack.js';
 
-export const UNSAVED_WARNING = 'Dessin non enregistré. Continuer quand même ?';
-
 const COLORS = ['#FFC20E', '#00A9A5', '#8B0A50', '#111111', '#FFFFFF', '#E5252A'];
 const ERASER = 'eraser';
 // Épaisseurs en fraction de la largeur de l'image. `shape` : tracé défini par deux points (départ, arrivée).
@@ -47,7 +45,7 @@ function distanceToSegment(point, start, end) {
  * Canvas de dessin à superposer à `image` (photo ou plan). Les traits sont stockés en coordonnées normalisées (0..1) :
  * un calque par personne. Si `editable`, mon calque est modifiable (`save(strokes)` l'enregistre) ; les calques des
  * autres sont affichables/masquables. Retourne le `canvas`, la `toolbar` (null si lecture seule) et `layerList`
- * (null s'il n'y a rien à masquer), à placer par l'appelant.
+ * (null s'il n'y a rien à masquer), à placer par l'appelant. `commit()` enregistre mon calque.
  */
 export function createDrawingEditor({ image, layers, memberId, editable, save }) {
   const mine = editable ? layers.find((layer) => layer.author_id === memberId) : undefined;
@@ -177,18 +175,12 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
   ]);
   const undoButton = el('button', { class: 'btn', onClick: () => (stack.undo(), refresh()) }, 'Annuler');
   const redoButton = el('button', { class: 'btn', onClick: () => (stack.redo(), refresh()) }, 'Rétablir');
-  const saveButton = el(
-    'button',
-    {
-      class: 'btn',
-      onClick: safe(async () => {
-        await save(stack.current);
-        saved = stack.current;
-        refresh();
-      }),
-    },
-    'Enregistrer',
-  );
+  const commit = async () => {
+    await save(stack.current);
+    saved = stack.current;
+    refresh();
+  };
+  const saveButton = el('button', { class: 'btn save', onClick: safe(commit) }, '');
 
   function refresh() {
     swatches.forEach((swatch, index) => swatch.classList.toggle('active', tool !== ERASER && COLORS[index] === color));
@@ -197,6 +189,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     undoButton.disabled = !stack.canUndo;
     redoButton.disabled = !stack.canRedo;
     saveButton.disabled = stack.current === saved;
+    saveButton.textContent = saveButton.disabled ? 'Dessin enregistré ✓' : 'Enregistrer le dessin';
     render();
   }
 
@@ -227,10 +220,12 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
           'div',
           { class: 'toolbar' },
           el('div', { class: 'tool-row' }, ...toolButtons.map(([, button]) => button)),
-          el('div', { class: 'tool-row' }, ...swatches, undoButton, redoButton, saveButton),
+          el('div', { class: 'tool-row' }, ...swatches, undoButton, redoButton),
+          saveButton,
         )
       : null,
     layerList: layerToggles.length ? el('div', { class: 'layers' }, editable ? 'Calques des autres :' : 'Calques :', ...layerToggles) : null,
     isDirty: () => stack.current !== saved,
+    commit,
   };
 }

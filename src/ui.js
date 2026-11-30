@@ -32,7 +32,7 @@ export const safe =
 /** Ouvre une fenêtre modale. Retourne `close()` (fermeture forcée). */
 export function openModal(content, { canClose = () => true } = {}) {
   const close = () => overlay.remove();
-  const tryClose = () => canClose() && close();
+  const tryClose = async () => (await canClose()) && close();
   const overlay = el(
     'div',
     { class: 'overlay', onClick: (event) => event.target === overlay && tryClose() },
