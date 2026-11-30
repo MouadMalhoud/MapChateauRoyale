@@ -122,7 +122,10 @@ export function renderPlan(root, member, onLogout) {
   }
 
   // Fermer ou recharger la page avec un dessin non enregistré : le navigateur demande confirmation.
-  window.onbeforeunload = (event) => editor?.isDirty() && event.preventDefault();
+  // Attention : pour onbeforeunload, retourner « false » déclenche aussi l'alerte ; il faut ne rien retourner.
+  window.onbeforeunload = (event) => {
+    if (editor?.isDirty()) event.preventDefault();
+  };
 
   root.replaceChildren(header, toolsBar, plan);
   return safe(loadFloor)();
