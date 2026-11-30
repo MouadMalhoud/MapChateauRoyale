@@ -5,7 +5,7 @@ export const PARKING = 3;
 export const PLACES = [
   { id: 1, name: 'Étage 1', image: 'etage1.png' },
   { id: 2, name: 'Étage 2', image: 'etage2.png' },
-  { id: PARKING, name: 'Parking', image: 'parking.png' },
+  { id: PARKING, name: 'Parking', image: 'parking-aerien.png' },
 ];
 
 export const placeName = (id) => PLACES.find((place) => place.id === Number(id))?.name ?? `Étage ${id}`;
