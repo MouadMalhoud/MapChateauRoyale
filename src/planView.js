@@ -50,6 +50,7 @@ export function renderPlan(root, member, onLogout) {
   // Un seul mode à la fois : ajouter un point OU dessiner.
   const toggleMode = (mode) =>
     safe(() => {
+      if (mode === 'drawing' && state.drawing && !canLeave()) return;
       const other = mode === 'adding' ? 'drawing' : 'adding';
       state[mode] = !state[mode];
       if (state[mode]) state[other] = false;
@@ -116,6 +117,9 @@ export function renderPlan(root, member, onLogout) {
     plan.replaceChildren(image, editor.canvas, pinLayer);
     applyMode();
   }
+
+  // Fermer ou recharger la page avec un dessin non enregistré : le navigateur demande confirmation.
+  window.onbeforeunload = (event) => editor?.isDirty() && event.preventDefault();
 
   root.replaceChildren(header, toolsBar, plan);
   return safe(loadFloor)();
