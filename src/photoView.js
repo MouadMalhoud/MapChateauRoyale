@@ -5,6 +5,7 @@ import { confirmLeave } from './unsavedDialog.js';
 import { isAdmin, canDraw } from './roles.js';
 import { createNotesPanel } from './notesPanel.js';
 import { openHistory } from './historyView.js';
+import { placeName } from './places.js';
 
 /**
  * Visionneuse de photos : celles d'un point (`pin` fourni, avec outils admin)
@@ -51,7 +52,7 @@ export async function openPhotoViewer({ member, pin = null, onPinDeleted = () =>
     content.querySelector('.thumb.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
 
-  const title = (photo) => (photo ? `Étage ${photo.pin.floor} · ${photo.pin.label}` : (pin?.label ?? 'Galerie'));
+  const title = (photo) => (photo ? `${placeName(photo.pin.floor)} · ${photo.pin.label}` : (pin?.label ?? 'Galerie'));
 
   const header = (photo) =>
     el(

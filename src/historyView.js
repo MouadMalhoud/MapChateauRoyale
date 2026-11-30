@@ -1,5 +1,6 @@
 import { el, openModal, formatDate } from './ui.js';
 import { listHistory } from './api.js';
+import { placeName } from './places.js';
 
 const ACTIONS = {
   'pins.insert': 'a ajouté un point',
@@ -18,7 +19,7 @@ const ACTIONS = {
 };
 
 const describe = ({ action, detail }) => {
-  const where = [detail.floor && `Étage ${detail.floor}`, detail.pin].map((part) => (part ? ` · ${part}` : '')).join('');
+  const where = [detail.floor && placeName(detail.floor), detail.pin].map((part) => (part ? ` · ${part}` : '')).join('');
   const what = detail.body ? ` · « ${detail.body} »` : '';
   return `${ACTIONS[action] ?? action}${where}${what}`;
 };

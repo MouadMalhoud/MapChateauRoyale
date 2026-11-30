@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Redirection…</title>
+  <!-- Toute adresse inconnue renvoie vers l'application (chemin absolu, donc valable depuis n'importe quelle profondeur). -->
+  <meta http-equiv="refresh" content="0; url=/MapChateauRoyale/" />
+  <script>
+    location.replace('/MapChateauRoyale/' + location.search + location.hash);
+  </script>
+</head>
+<body>
+  <p>Redirection vers <a href="/MapChateauRoyale/">l'application</a>…</p>
+</body>
+</html>

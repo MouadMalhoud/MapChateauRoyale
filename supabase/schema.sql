@@ -11,7 +11,7 @@ create table members (
 
 create table pins (
   id    uuid primary key default gen_random_uuid(),
-  floor int  not null check (floor in (1, 2)),
+  floor int  not null check (floor in (1, 2, 3)),
   x     real not null check (x between 0 and 1),
   y     real not null check (y between 0 and 1),
   label text not null
@@ -42,9 +42,9 @@ create table drawings (
   primary key (photo_id, author_id)
 );
 
--- Idem sur les plans : un calque par personne et par étage.
+-- Idem sur les plans : un calque par personne et par étage (floor 3 = parking).
 create table plan_drawings (
-  floor      int  not null check (floor in (1, 2)),
+  floor      int  not null check (floor in (1, 2, 3)),
   author_id  uuid not null default auth.uid() references members,
   strokes    jsonb not null default '[]',
   updated_at timestamptz not null default now(),
@@ -211,3 +211,10 @@ create policy "admin: envoyer des photos" on storage.objects
   for insert with check (bucket_id = 'photos' and is_admin());
 create policy "admin: supprimer des photos" on storage.objects
   for delete using (bucket_id = 'photos' and is_admin());
+
+-- ── Migration : ajout du parking (floor = 3) sur une base déjà créée ──
+-- À exécuter une seule fois dans le SQL Editor. (Inutile sur une base neuve : les tables ci-dessus l'acceptent déjà.)
+-- alter table pins          drop constraint pins_floor_check;
+-- alter table pins          add  constraint pins_floor_check check (floor in (1, 2, 3));
+-- alter table plan_drawings drop constraint plan_drawings_floor_check;
+-- alter table plan_drawings add  constraint plan_drawings_floor_check check (floor in (1, 2, 3));

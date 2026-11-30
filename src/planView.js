@@ -5,11 +5,10 @@ import { confirmLeave } from './unsavedDialog.js';
 import { isAdmin, canDraw } from './roles.js';
 import { openPhotoViewer } from './photoView.js';
 import { openHistory } from './historyView.js';
+import { PLACES, placeName, placeImage } from './places.js';
 
-const FLOORS = [1, 2];
-const planSrc = (floor) => `${import.meta.env.BASE_URL}plans/etage${floor}.png`;
 
-/** Écran principal : plan de l'étage choisi avec ses points cliquables (et, pour les modérateurs, du dessin). */
+/** Écran principal : plan de l'étage (ou du parking) choisi avec ses points cliquables (et, pour les modérateurs, du dessin). */
 export function renderPlan(root, member, onLogout) {
   const state = { floor: 1, adding: false, drawing: false };
   let editor = null;
@@ -71,7 +70,7 @@ export function renderPlan(root, member, onLogout) {
       el(
         'nav',
         { class: 'tabs' },
-        ...FLOORS.map((floor) =>
+        ...PLACES.map(({ id: floor, name }) =>
           el(
             'button',
             {
@@ -82,7 +81,7 @@ export function renderPlan(root, member, onLogout) {
                 await loadFloor();
               }),
             },
-            `Étage ${floor}`,
+            name,
           ),
         ),
       ),
@@ -109,7 +108,7 @@ export function renderPlan(root, member, onLogout) {
   async function loadFloor() {
     const floor = state.floor;
     const layers = await listPlanDrawings(floor);
-    const image = el('img', { src: planSrc(floor), alt: `Plan de l'étage ${floor}`, draggable: false });
+    const image = el('img', { src: placeImage(floor), alt: `Plan : ${placeName(floor)}`, draggable: false });
     editor = createDrawingEditor({
       image,
       layers,
