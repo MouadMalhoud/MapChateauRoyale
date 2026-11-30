@@ -61,6 +61,9 @@ export const listPins = async (floor) =>
 export const addPin = async (floor, x, y, label) =>
   unwrap(await supabase.from('pins').insert({ floor, x, y, label }));
 
+// Renommer ne touche qu'à la colonne « label » : les photos restent liées au point par son id.
+export const renamePin = async (id, label) => unwrap(await supabase.from('pins').update({ label }).eq('id', id));
+
 export async function deletePin(id) {
   const paths = (await listPhotos(id)).map((photo) => photo.path);
   if (paths.length) unwrap(await storage().remove(paths));

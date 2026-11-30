@@ -41,7 +41,7 @@ export function renderPlan(root, member, onLogout) {
       style: { left: `${pin.x * 100}%`, top: `${pin.y * 100}%` },
       onClick: safe(async (event) => {
         event.stopPropagation();
-        await openPhotoViewer({ member, pin, onPinDeleted: refreshPins });
+        await openPhotoViewer({ member, pin, onPinDeleted: refreshPins, onPinRenamed: refreshPins });
       }),
     });
 

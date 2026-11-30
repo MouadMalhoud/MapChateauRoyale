@@ -1,5 +1,5 @@
 import { el, safe, openModal } from './ui.js';
-import { listPhotos, listDrawings, saveDrawing, photoUrl, uploadPhotos, deletePhoto, deletePin } from './api.js';
+import { listPhotos, listDrawings, saveDrawing, photoUrl, uploadPhotos, deletePhoto, deletePin, renamePin } from './api.js';
 import { createDrawingEditor } from './drawing.js';
 import { confirmLeave } from './unsavedDialog.js';
 import { isAdmin, canDraw } from './roles.js';
@@ -11,7 +11,7 @@ import { placeName } from './places.js';
  * Visionneuse de photos : celles d'un point (`pin` fourni, avec outils admin)
  * ou la galerie qui parcourt les photos de tous les points (sans `pin`).
  */
-export async function openPhotoViewer({ member, pin = null, onPinDeleted = () => {} }) {
+export async function openPhotoViewer({ member, pin = null, onPinDeleted = () => {}, onPinRenamed = () => {} }) {
   const canManage = isAdmin(member) && pin !== null;
   const content = el('div', { class: 'viewer' });
   let photos = await listPhotos(pin?.id);
@@ -131,6 +131,21 @@ export async function openPhotoViewer({ member, pin = null, onPinDeleted = () =>
           },
           'Supprimer la photo',
         ),
+      el(
+        'button',
+        {
+          class: 'btn admin',
+          onClick: safe(async () => {
+            const label = prompt('Nouveau nom du point ?', pin.label)?.trim();
+            if (!label || label === pin.label) return;
+            await renamePin(pin.id, label);
+            pin.label = label;
+            onPinRenamed();
+            await reloadAfter(async () => {})(); // recharge les photos pour afficher le nouveau nom
+          }),
+        },
+        'Renommer le point',
+      ),
       el(
         'button',
         {
