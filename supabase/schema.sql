@@ -4,7 +4,8 @@
 create table members (
   id   uuid primary key references auth.users on delete cascade,
   name text not null check (length(trim(name)) between 1 and 40),
-  role text not null default 'member' check (role in ('member', 'admin')),
+  -- member = voir + notes ; moderator = + dessiner ; admin = + points, photos
+  role text not null default 'member' check (role in ('member', 'moderator', 'admin')),
   active boolean not null default true  -- false = accès retiré, sans perdre ses notes ni son historique
 );
 
@@ -31,14 +32,23 @@ create table notes (
   created_at timestamptz not null default now()
 );
 
--- Un calque de dessin par personne et par photo.
--- strokes = [{ "color": "#RRGGBB", "points": [[x, y], ...] }], x/y normalisés 0..1
+-- Un calque de dessin par personne et par photo (modérateurs et admin seulement).
+-- strokes = [{ "tool": "pen|highlighter|line|arrow|rect|ellipse", "color": "#RRGGBB", "points": [[x, y], ...] }], x/y normalisés 0..1
 create table drawings (
   photo_id   uuid not null references photos on delete cascade,
   author_id  uuid not null default auth.uid() references members,
   strokes    jsonb not null default '[]',
   updated_at timestamptz not null default now(),
   primary key (photo_id, author_id)
+);
+
+-- Idem sur les plans : un calque par personne et par étage.
+create table plan_drawings (
+  floor      int  not null check (floor in (1, 2)),
+  author_id  uuid not null default auth.uid() references members,
+  strokes    jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  primary key (floor, author_id)
 );
 
 -- Pas de clé étrangère sur photo_id : l'historique survit à la suppression d'une photo.
@@ -70,6 +80,10 @@ as $$ select exists (select 1 from members where id = auth.uid() and active) $$;
 create function is_admin() returns boolean
 language sql stable security definer set search_path = public
 as $$ select exists (select 1 from members where id = auth.uid() and role = 'admin' and active) $$;
+
+create function can_draw() returns boolean
+language sql stable security definer set search_path = public
+as $$ select exists (select 1 from members where id = auth.uid() and role in ('moderator', 'admin') and active) $$;
 
 -- Vérifie un code d'équipe et un nom d'utilisateur ; renvoie un message d'erreur, ou null si tout va bien.
 -- (Elle renvoie le message au lieu de lever une erreur : une erreur annulerait l'enregistrement de l'essai raté.)
@@ -125,6 +139,7 @@ alter table pins     enable row level security;
 alter table photos   enable row level security;
 alter table notes    enable row level security;
 alter table drawings enable row level security;
+alter table plan_drawings enable row level security;
 alter table history  enable row level security;
 alter table settings enable row level security;  -- aucune policy : illisible côté client
 
@@ -141,9 +156,14 @@ create policy "écrire une note"   on notes  for insert with check (is_member() 
 create policy "supprimer une note" on notes for delete using (author_id = auth.uid() or is_admin());
 
 create policy "voir les dessins"  on drawings for select using (is_member());
-create policy "créer mon calque"  on drawings for insert with check (is_member() and author_id = auth.uid());
-create policy "modifier mon calque" on drawings for update using (author_id = auth.uid()) with check (author_id = auth.uid());
+create policy "créer mon calque"  on drawings for insert with check (can_draw() and author_id = auth.uid());
+create policy "modifier mon calque" on drawings for update using (can_draw() and author_id = auth.uid()) with check (can_draw() and author_id = auth.uid());
 create policy "supprimer un calque" on drawings for delete using (author_id = auth.uid() or is_admin());
+
+create policy "voir les dessins du plan"  on plan_drawings for select using (is_member());
+create policy "créer mon calque du plan"  on plan_drawings for insert with check (can_draw() and author_id = auth.uid());
+create policy "modifier mon calque du plan" on plan_drawings for update using (can_draw() and author_id = auth.uid()) with check (can_draw() and author_id = auth.uid());
+create policy "supprimer un calque du plan" on plan_drawings for delete using (author_id = auth.uid() or is_admin());
 
 create policy "voir l'historique" on history for select using (is_member());
 
@@ -169,6 +189,7 @@ begin
                when 'pins' then r->>'label'
                else (select p.label from photos ph join pins p on p.id = ph.pin_id where ph.id = pid)
              end,
+      'floor', r->>'floor',
       'body', r->>'body',
       'strokes', jsonb_array_length(r->'strokes')
     )
@@ -181,6 +202,7 @@ create trigger log_pins     after insert or update or delete on pins     for eac
 create trigger log_photos   after insert or update or delete on photos   for each row execute function log_history();
 create trigger log_notes    after insert or update or delete on notes    for each row execute function log_history();
 create trigger log_drawings after insert or update or delete on drawings for each row execute function log_history();
+create trigger log_plan_drawings after insert or update or delete on plan_drawings for each row execute function log_history();
 
 -- ───────── Stockage des photos (lecture publique, écriture admin) ─────────
 insert into storage.buckets (id, name, public) values ('photos', 'photos', true);

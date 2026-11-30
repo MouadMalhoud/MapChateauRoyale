@@ -12,10 +12,13 @@ const ACTIONS = {
   'drawings.insert': 'a enregistré un dessin',
   'drawings.update': 'a modifié son dessin',
   'drawings.delete': 'a supprimé un dessin',
+  'plan_drawings.insert': 'a enregistré un dessin sur le plan',
+  'plan_drawings.update': 'a modifié son dessin sur le plan',
+  'plan_drawings.delete': 'a supprimé un dessin du plan',
 };
 
 const describe = ({ action, detail }) => {
-  const where = detail.pin ? ` · ${detail.pin}` : '';
+  const where = [detail.floor && `Étage ${detail.floor}`, detail.pin].map((part) => (part ? ` · ${part}` : '')).join('');
   const what = detail.body ? ` · « ${detail.body} »` : '';
   return `${ACTIONS[action] ?? action}${where}${what}`;
 };

@@ -109,16 +109,17 @@ export const addNote = async (photoId, body) =>
 
 export const deleteNote = (id) => removeRow('notes', id);
 
-// ── Dessins (un calque par personne) ──
-export const listDrawings = async (photoId) =>
-  unwrap(await supabase.from('drawings').select('*, author:members(name)').eq('photo_id', photoId));
+// ── Dessins (un calque par personne, sur une photo ou sur le plan d'un étage) ──
+const layersOf = (table, column) => async (value) =>
+  unwrap(await supabase.from(table).select('*, author:members(name)').eq(column, value));
 
-export const saveDrawing = async (photoId, strokes) =>
-  unwrap(
-    await supabase
-      .from('drawings')
-      .upsert({ photo_id: photoId, strokes, updated_at: new Date().toISOString() }),
-  );
+const saveLayer = (table, column) => async (value, strokes) =>
+  unwrap(await supabase.from(table).upsert({ [column]: value, strokes, updated_at: new Date().toISOString() }));
+
+export const listDrawings = layersOf('drawings', 'photo_id');
+export const saveDrawing = saveLayer('drawings', 'photo_id');
+export const listPlanDrawings = layersOf('plan_drawings', 'floor');
+export const savePlanDrawing = saveLayer('plan_drawings', 'floor');
 
 // ── Historique ──
 export async function listHistory(photoId) {

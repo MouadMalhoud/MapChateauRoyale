@@ -1,18 +1,24 @@
 import { el, safe, logo } from './ui.js';
-import { listPins, addPin } from './api.js';
+import { listPins, addPin, listPlanDrawings, savePlanDrawing } from './api.js';
+import { createDrawingEditor, UNSAVED_WARNING } from './drawing.js';
+import { isAdmin, canDraw } from './roles.js';
 import { openPhotoViewer } from './photoView.js';
 import { openHistory } from './historyView.js';
 
 const FLOORS = [1, 2];
 const planSrc = (floor) => `${import.meta.env.BASE_URL}plans/etage${floor}.png`;
 
-/** Écran principal : plan de l'étage choisi avec ses points cliquables. */
+/** Écran principal : plan de l'étage choisi avec ses points cliquables (et, pour les modérateurs, du dessin). */
 export function renderPlan(root, member, onLogout) {
-  const isAdmin = member.role === 'admin';
-  const state = { floor: 1, adding: false };
+  const state = { floor: 1, adding: false, drawing: false };
+  let editor = null;
 
   const header = el('header', { class: 'bar' });
+  const toolsBar = el('div', { class: 'plan-tools' });
+  const pinLayer = el('div', { class: 'pins' });
   const plan = el('div', { class: 'plan', onClick: safe(onPlanClick) });
+
+  const canLeave = () => !editor?.isDirty() || confirm(UNSAVED_WARNING);
 
   async function onPlanClick(event) {
     if (!state.adding) return;
@@ -23,7 +29,8 @@ export function renderPlan(root, member, onLogout) {
     const y = (event.clientY - rect.top) / rect.height;
     await addPin(state.floor, x, y, label.trim());
     state.adding = false;
-    await draw();
+    await refreshPins();
+    applyMode();
   }
 
   const renderPin = (pin) =>
@@ -34,9 +41,23 @@ export function renderPlan(root, member, onLogout) {
       style: { left: `${pin.x * 100}%`, top: `${pin.y * 100}%` },
       onClick: safe(async (event) => {
         event.stopPropagation();
-        await openPhotoViewer({ member, pin, onPinDeleted: draw });
+        await openPhotoViewer({ member, pin, onPinDeleted: refreshPins });
       }),
     });
+
+  const refreshPins = async () => pinLayer.replaceChildren(...(await listPins(state.floor)).map(renderPin));
+
+  // Un seul mode à la fois : ajouter un point OU dessiner.
+  const toggleMode = (mode) =>
+    safe(() => {
+      const other = mode === 'adding' ? 'drawing' : 'adding';
+      state[mode] = !state[mode];
+      if (state[mode]) state[other] = false;
+      applyMode();
+    });
+
+  const modeButton = (mode, className, label, activeLabel) =>
+    el('button', { class: `btn${className}${state[mode] ? ' on' : ''}`, onClick: toggleMode(mode) }, state[mode] ? activeLabel : label);
 
   const drawHeader = () =>
     header.replaceChildren(
@@ -51,8 +72,9 @@ export function renderPlan(root, member, onLogout) {
             {
               class: `tab${floor === state.floor ? ' active' : ''}`,
               onClick: safe(async () => {
+                if (floor === state.floor || !canLeave()) return;
                 state.floor = floor;
-                await draw();
+                await loadFloor();
               }),
             },
             `Étage ${floor}`,
@@ -62,32 +84,39 @@ export function renderPlan(root, member, onLogout) {
       el(
         'div',
         { class: 'bar-actions' },
-        isAdmin &&
-          el(
-            'button',
-            {
-              class: `btn admin${state.adding ? ' on' : ''}`,
-              onClick: safe(async () => {
-                state.adding = !state.adding;
-                await draw();
-              }),
-            },
-            state.adding ? 'Cliquez sur le plan…' : '+ Point',
-          ),
+        isAdmin(member) && modeButton('adding', ' admin', '+ Point', 'Cliquez sur le plan…'),
+        canDraw(member) && modeButton('drawing', '', 'Dessiner', 'Terminer le dessin'),
         el('button', { class: 'btn', onClick: safe(() => openPhotoViewer({ member })) }, 'Galerie'),
         el('button', { class: 'btn', onClick: safe(() => openHistory()) }, 'Historique'),
         el('span', { class: 'who' }, member.name),
-        el('button', { class: 'link', onClick: onLogout }, 'Quitter'),
+        el('button', { class: 'link', onClick: () => canLeave() && onLogout() }, 'Quitter'),
       ),
     );
 
-  async function draw() {
-    drawHeader();
-    const pins = await listPins(state.floor);
+  // Les outils de dessin ne s'affichent qu'en mode dessin ; les calques des autres, toujours.
+  function applyMode() {
     plan.classList.toggle('adding', state.adding);
-    plan.replaceChildren(el('img', { src: planSrc(state.floor), alt: `Plan de l'étage ${state.floor}`, draggable: false }), ...pins.map(renderPin));
+    plan.classList.toggle('drawing', state.drawing);
+    drawHeader();
+    toolsBar.replaceChildren(...[state.drawing && editor.toolbar, editor.layerList].filter(Boolean));
   }
 
-  root.replaceChildren(header, plan);
-  return safe(draw)();
+  async function loadFloor() {
+    const floor = state.floor;
+    const layers = await listPlanDrawings(floor);
+    const image = el('img', { src: planSrc(floor), alt: `Plan de l'étage ${floor}`, draggable: false });
+    editor = createDrawingEditor({
+      image,
+      layers,
+      memberId: member.id,
+      editable: canDraw(member),
+      save: (strokes) => savePlanDrawing(floor, strokes),
+    });
+    await refreshPins();
+    plan.replaceChildren(image, editor.canvas, pinLayer);
+    applyMode();
+  }
+
+  root.replaceChildren(header, toolsBar, plan);
+  return safe(loadFloor)();
 }

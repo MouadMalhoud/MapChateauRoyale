@@ -1,12 +1,13 @@
 import { el, safe, formatDate } from './ui.js';
 import { listNotes, addNote, deleteNote } from './api.js';
+import { isAdmin } from './roles.js';
 
 /** Panneau latéral des notes d'une photo. */
 export async function createNotesPanel(photoId, member) {
   const list = el('ul', { class: 'notes' });
   const input = el('textarea', { placeholder: 'Ajouter une note…', rows: 3 });
 
-  const canDelete = (note) => note.author_id === member.id || member.role === 'admin';
+  const canDelete = (note) => note.author_id === member.id || isAdmin(member);
 
   const refresh = async () => {
     const notes = await listNotes(photoId);

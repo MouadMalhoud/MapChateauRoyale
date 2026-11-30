@@ -48,7 +48,15 @@ time { margin-left: 0.5rem; font-size: 0.8rem; color: var(--muted); }
 .plan { position: relative; max-width: min(100%, 900px); margin: 1rem auto; }
 .plan img { display: block; width: 100%; user-select: none; }
 .plan.adding { cursor: crosshair; outline: 3px dashed var(--yellow); }
-.pin { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--burgundy); box-shadow: 0 1px 5px #0008; cursor: pointer; }
+.plan canvas { position: absolute; top: 0; left: 0; touch-action: none; cursor: crosshair; }
+.plan:not(.drawing) canvas { pointer-events: none; }
+.plan.drawing { outline: 3px dashed var(--teal); }
+.pins { position: absolute; inset: 0; pointer-events: none; }
+.plan.drawing .pin { opacity: 0.5; }
+.plan-tools { display: flex; flex-direction: column; gap: 0.4rem; max-width: min(100%, 900px); margin: 0.75rem auto 0; padding: 0 0.25rem; }
+.plan-tools:empty { display: none; }
+.pin { position: absolute; pointer-events: auto; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--burgundy); box-shadow: 0 1px 5px #0008; cursor: pointer; }
+.plan.drawing .pin { pointer-events: none; }
 .pin:hover { z-index: 2; background: var(--teal); transform: scale(1.2); }
 .pin::after { content: attr(data-label); position: absolute; bottom: 135%; left: 50%; padding: 0.3rem 0.6rem; border-radius: 6px; background: var(--ink); color: #fff; font-size: 0.85rem; white-space: nowrap; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity 0.1s; }
 .pin:hover::after { opacity: 1; }
@@ -67,9 +75,11 @@ time { margin-left: 0.5rem; font-size: 0.8rem; color: var(--muted); }
 .stage { position: relative; max-width: 100%; line-height: 0; }
 .stage img { max-width: 100%; max-height: max(var(--viewport-h), 600px); border-radius: var(--radius); }
 .stage canvas { position: absolute; top: 0; left: 0; touch-action: none; cursor: crosshair; }
-.stage canvas.erasing { cursor: cell; }
+.stage canvas.erasing, .plan canvas.erasing { cursor: cell; }
+canvas.readonly { pointer-events: none; }
 .sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; height: max(var(--viewport-h), 420px); min-height: 0; }
-.toolbar, .layers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.toolbar { display: flex; flex-direction: column; gap: 0.4rem; }
+.tool-row, .layers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .toolbar .btn { padding: 0.35rem 0.65rem; font-size: 0.9rem; }
 .swatch { width: 30px; height: 30px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: inset 0 0 0 1px #0004; cursor: pointer; }
 .swatch.active { outline: 3px solid var(--ink); }

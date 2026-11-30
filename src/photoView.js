@@ -1,23 +1,22 @@
 import { el, safe, openModal } from './ui.js';
-import { listPhotos, listDrawings, photoUrl, uploadPhotos, deletePhoto, deletePin } from './api.js';
-import { createDrawingEditor } from './drawing.js';
+import { listPhotos, listDrawings, saveDrawing, photoUrl, uploadPhotos, deletePhoto, deletePin } from './api.js';
+import { createDrawingEditor, UNSAVED_WARNING } from './drawing.js';
+import { isAdmin, canDraw } from './roles.js';
 import { createNotesPanel } from './notesPanel.js';
 import { openHistory } from './historyView.js';
-
-const UNSAVED = 'Dessin non enregistré. Continuer quand même ?';
 
 /**
  * Visionneuse de photos : celles d'un point (`pin` fourni, avec outils admin)
  * ou la galerie qui parcourt les photos de tous les points (sans `pin`).
  */
 export async function openPhotoViewer({ member, pin = null, onPinDeleted = () => {} }) {
-  const isAdmin = member.role === 'admin' && pin !== null;
+  const canManage = isAdmin(member) && pin !== null;
   const content = el('div', { class: 'viewer' });
   let photos = await listPhotos(pin?.id);
   let index = 0;
   let editor = null;
 
-  const canLeave = () => !editor?.isDirty() || confirm(UNSAVED);
+  const canLeave = () => !editor?.isDirty() || confirm(UNSAVED_WARNING);
   const close = openModal(content, { canClose: canLeave });
 
   const show = async (target) => {
@@ -30,11 +29,23 @@ export async function openPhotoViewer({ member, pin = null, onPinDeleted = () =>
       return;
     }
     const layers = await listDrawings(photo.id);
-    editor = createDrawingEditor({ url: photoUrl(photo.path), photoId: photo.id, layers, memberId: member.id });
+    const image = el('img', { src: photoUrl(photo.path), alt: 'Photo', draggable: false });
+    editor = createDrawingEditor({
+      image,
+      layers,
+      memberId: member.id,
+      editable: canDraw(member),
+      save: (strokes) => saveDrawing(photo.id, strokes),
+    });
     const notes = await createNotesPanel(photo.id, member);
     content.replaceChildren(
       header(photo),
-      el('div', { class: 'viewer-main' }, editor.stage, el('aside', { class: 'sidebar' }, editor.tools, strip(), notes)),
+      el(
+        'div',
+        { class: 'viewer-main' },
+        el('div', { class: 'stage' }, image, editor.canvas),
+        el('aside', { class: 'sidebar' }, el('div', { class: 'tools' }, editor.toolbar, editor.layerList), strip(), notes),
+      ),
     );
     content.querySelector('.thumb.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
@@ -92,7 +103,7 @@ export async function openPhotoViewer({ member, pin = null, onPinDeleted = () =>
     });
 
   const adminTools = (photo) => {
-    if (!isAdmin) return [];
+    if (!canManage) return [];
     const label = el('span', {}, 'Ajouter des photos');
     const picker = el('input', {
       type: 'file',

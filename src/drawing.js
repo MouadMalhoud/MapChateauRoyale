@@ -1,11 +1,38 @@
 import { el, safe } from './ui.js';
 import { createUndoStack } from './undoStack.js';
-import { saveDrawing } from './api.js';
+
+export const UNSAVED_WARNING = 'Dessin non enregistré. Continuer quand même ?';
 
 const COLORS = ['#FFC20E', '#00A9A5', '#8B0A50', '#111111', '#FFFFFF', '#E5252A'];
-const LINE_WIDTH = 0.006; // fraction de la largeur de l'image
-const ERASER_RADIUS = 0.015; // fraction de la largeur de l'image
+const ERASER = 'eraser';
+// Épaisseurs en fraction de la largeur de l'image. `shape` : tracé défini par deux points (départ, arrivée).
+const TOOLS = {
+  pen: { label: 'Crayon', width: 0.006 },
+  highlighter: { label: 'Surligneur', width: 0.025, alpha: 0.35, cap: 'square' },
+  line: { label: 'Ligne', width: 0.006, shape: true },
+  arrow: { label: 'Flèche', width: 0.006, shape: true },
+  rect: { label: 'Rectangle', width: 0.006, shape: true },
+  ellipse: { label: 'Ellipse', width: 0.006, shape: true },
+  [ERASER]: { label: 'Gomme' },
+};
+const ERASER_RADIUS = 0.015;
+const ARROW_HEAD = 0.025;
+const ELLIPSE_STEPS = 48;
 const round = (value) => Math.round(value * 10000) / 10000;
+
+// Un trait = { tool, color, points } ; les anciens traits sans `tool` sont des traits de crayon.
+// `outline` le convertit en suite de points à relier : sert au rendu ET à la gomme.
+const OUTLINES = {
+  rect: ([a, b]) => [a, [b[0], a[1]], b, [a[0], b[1]], a],
+  ellipse: ([a, b]) =>
+    Array.from({ length: ELLIPSE_STEPS + 1 }, (_, i) => {
+      const angle = (i / ELLIPSE_STEPS) * 2 * Math.PI;
+      return [(a[0] + b[0]) / 2 + (Math.cos(angle) * (b[0] - a[0])) / 2, (a[1] + b[1]) / 2 + (Math.sin(angle) * (b[1] - a[1])) / 2];
+    }),
+};
+const toolOf = ({ tool = 'pen' }) => ({ name: tool, ...TOOLS[tool] });
+const outline = (stroke) => (OUTLINES[toolOf(stroke).name] ?? ((points) => points))(stroke.points);
+const isDegenerate = ({ points: [start, end] }) => start[0] === end[0] && start[1] === end[1];
 
 function distanceToSegment(point, start, end) {
   const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
@@ -17,59 +44,78 @@ function distanceToSegment(point, start, end) {
 }
 
 /**
- * Photo + canvas de dessin (`stage`) et ses outils (`tools`), à placer par l'appelant. Les traits sont stockés en coordonnées normalisées (0..1) :
- * seul mon calque est éditable, ceux des autres sont affichables/masquables.
+ * Canvas de dessin à superposer à `image` (photo ou plan). Les traits sont stockés en coordonnées normalisées (0..1) :
+ * un calque par personne. Si `editable`, mon calque est modifiable (`save(strokes)` l'enregistre) ; les calques des
+ * autres sont affichables/masquables. Retourne le `canvas`, la `toolbar` (null si lecture seule) et `layerList`
+ * (null s'il n'y a rien à masquer), à placer par l'appelant.
  */
-export function createDrawingEditor({ url, photoId, layers, memberId }) {
-  const mine = layers.find((layer) => layer.author_id === memberId);
-  const others = layers.filter((layer) => layer.author_id !== memberId);
+export function createDrawingEditor({ image, layers, memberId, editable, save }) {
+  const mine = editable ? layers.find((layer) => layer.author_id === memberId) : undefined;
+  const others = layers.filter((layer) => layer !== mine);
   const stack = createUndoStack(mine?.strokes ?? []);
   const hidden = new Set();
   let saved = stack.current;
   let color = COLORS[0];
-  let tool = 'pen'; // 'pen' | 'eraser'
+  let tool = 'pen';
   let current = null; // trait en cours de tracé
   let working = null; // traits restants pendant un geste de gomme
 
-  const img = el('img', { src: url, alt: 'Photo', draggable: false });
-  const canvas = el('canvas', {
+  const handlers = {
     onPointerDown: (event) => {
       canvas.setPointerCapture(event.pointerId);
-      if (tool === 'eraser') {
+      const point = toPoint(event);
+      if (tool === ERASER) {
         working = stack.current;
-        erase(toPoint(event));
+        erase(point);
       } else {
-        current = { color, points: [toPoint(event)] };
+        current = { tool, color, points: TOOLS[tool].shape ? [point, point] : [point] };
         render();
       }
     },
     onPointerMove: (event) => {
-      if (working) erase(toPoint(event));
-      else if (current) {
-        current.points.push(toPoint(event));
-        render();
-      }
+      const point = toPoint(event);
+      if (working) return erase(point);
+      if (!current) return;
+      if (TOOLS[current.tool].shape) current.points[1] = point;
+      else current.points.push(point);
+      render();
     },
     onPointerUp: () => finishStroke(),
     onPointerCancel: () => finishStroke(),
-  });
+  };
+  const canvas = el('canvas', editable ? handlers : {});
   const ctx = canvas.getContext('2d');
 
   const toPoint = (event) => {
     const rect = canvas.getBoundingClientRect();
     return [round((event.clientX - rect.left) / rect.width), round((event.clientY - rect.top) / rect.height)];
   };
+  const scale = ([x, y]) => [x * canvas.width, y * canvas.height];
 
-  const drawStroke = ({ color: strokeColor, points }) => {
-    const [first, ...rest] = points;
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = LINE_WIDTH * canvas.width;
-    ctx.lineCap = 'round';
+  const addArrowHead = (from, to) => {
+    const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    const size = ARROW_HEAD * canvas.width;
+    [-1, 1].forEach((side) => {
+      ctx.moveTo(...to);
+      ctx.lineTo(to[0] - size * Math.cos(angle + (side * Math.PI) / 6), to[1] - size * Math.sin(angle + (side * Math.PI) / 6));
+    });
+  };
+
+  const drawStroke = (stroke) => {
+    const { name, width, alpha = 1, cap = 'round' } = toolOf(stroke);
+    const [first, ...rest] = outline(stroke).map(scale);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = width * canvas.width;
+    ctx.lineCap = cap;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(first[0] * canvas.width, first[1] * canvas.height);
-    (rest.length ? rest : [first]).forEach(([x, y]) => ctx.lineTo(x * canvas.width, y * canvas.height));
+    ctx.moveTo(...first);
+    (rest.length ? rest : [first]).forEach((point) => ctx.lineTo(...point));
+    if (name === 'arrow') addArrowHead(first, rest.at(-1));
     ctx.stroke();
+    ctx.restore();
   };
 
   const render = () => {
@@ -78,14 +124,14 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
     [...othersStrokes, ...(working ?? stack.current), ...(current ? [current] : [])].forEach(drawStroke);
   };
 
-  const scale = ([x, y]) => [x * canvas.width, y * canvas.height];
-
   // La gomme retire les traits de mon calque touchés par le pointeur.
   const erase = (point) => {
     const target = scale(point);
     const radius = ERASER_RADIUS * canvas.width;
-    const touched = ({ points }) =>
-      points.some((p, i) => distanceToSegment(target, scale(points[Math.max(i - 1, 0)]), scale(p)) <= radius);
+    const touched = (stroke) => {
+      const points = outline(stroke).map(scale);
+      return points.some((p, i) => distanceToSegment(target, points[Math.max(i - 1, 0)], p) <= radius);
+    };
     const kept = working.filter((stroke) => !touched(stroke));
     if (kept.length === working.length) return;
     working = kept;
@@ -94,7 +140,8 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
 
   // Fin d'un geste (tracé ou gomme) : un seul pas d'historique undo/redo.
   const finishStroke = () => {
-    const result = current ? [...stack.current, current] : working;
+    const drawn = current && !(TOOLS[current.tool].shape && isDegenerate(current)) ? [...stack.current, current] : null;
+    const result = drawn ?? working;
     current = null;
     working = null;
     if (result && result !== stack.current) stack.push(result);
@@ -104,12 +151,12 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
   // Le canvas épouse la taille affichée de l'image (résolution écran incluse).
   new ResizeObserver(() => {
     const ratio = window.devicePixelRatio || 1;
-    canvas.style.width = `${img.clientWidth}px`;
-    canvas.style.height = `${img.clientHeight}px`;
-    canvas.width = img.clientWidth * ratio;
-    canvas.height = img.clientHeight * ratio;
+    canvas.style.width = `${image.clientWidth}px`;
+    canvas.style.height = `${image.clientHeight}px`;
+    canvas.width = image.clientWidth * ratio;
+    canvas.height = image.clientHeight * ratio;
     render();
-  }).observe(img);
+  }).observe(image);
 
   // ── Barre d'outils ──
   const swatches = COLORS.map((swatchColor) =>
@@ -119,22 +166,15 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
       style: { background: swatchColor },
       onClick: () => {
         color = swatchColor;
-        tool = 'pen';
+        if (tool === ERASER) tool = 'pen';
         refresh();
       },
     }),
   );
-  const eraserButton = el(
-    'button',
-    {
-      class: 'btn',
-      onClick: () => {
-        tool = tool === 'eraser' ? 'pen' : 'eraser';
-        refresh();
-      },
-    },
-    'Gomme',
-  );
+  const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => [
+    name,
+    el('button', { class: 'btn', onClick: () => ((tool = name), refresh()) }, label),
+  ]);
   const undoButton = el('button', { class: 'btn', onClick: () => (stack.undo(), refresh()) }, 'Annuler');
   const redoButton = el('button', { class: 'btn', onClick: () => (stack.redo(), refresh()) }, 'Rétablir');
   const saveButton = el(
@@ -142,7 +182,7 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
     {
       class: 'btn',
       onClick: safe(async () => {
-        await saveDrawing(photoId, stack.current);
+        await save(stack.current);
         saved = stack.current;
         refresh();
       }),
@@ -151,9 +191,9 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
   );
 
   function refresh() {
-    swatches.forEach((swatch, index) => swatch.classList.toggle('active', tool === 'pen' && COLORS[index] === color));
-    eraserButton.classList.toggle('on', tool === 'eraser');
-    canvas.classList.toggle('erasing', tool === 'eraser');
+    swatches.forEach((swatch, index) => swatch.classList.toggle('active', tool !== ERASER && COLORS[index] === color));
+    toolButtons.forEach(([name, button]) => button.classList.toggle('on', tool === name));
+    canvas.classList.toggle('erasing', tool === ERASER);
     undoButton.disabled = !stack.canUndo;
     redoButton.disabled = !stack.canRedo;
     saveButton.disabled = stack.current === saved;
@@ -177,14 +217,20 @@ export function createDrawingEditor({ url, photoId, layers, memberId }) {
     ),
   );
 
-  const stage = el('div', { class: 'stage' }, img, canvas);
-  const tools = el(
-    'div',
-    { class: 'tools' },
-    el('div', { class: 'toolbar' }, ...swatches, eraserButton, undoButton, redoButton, saveButton),
-    layerToggles.length ? el('div', { class: 'layers' }, 'Calques des autres :', ...layerToggles) : null,
-  );
+  canvas.classList.toggle('readonly', !editable);
   refresh();
 
-  return { stage, tools, isDirty: () => stack.current !== saved };
+  return {
+    canvas,
+    toolbar: editable
+      ? el(
+          'div',
+          { class: 'toolbar' },
+          el('div', { class: 'tool-row' }, ...toolButtons.map(([, button]) => button)),
+          el('div', { class: 'tool-row' }, ...swatches, undoButton, redoButton, saveButton),
+        )
+      : null,
+    layerList: layerToggles.length ? el('div', { class: 'layers' }, editable ? 'Calques des autres :' : 'Calques :', ...layerToggles) : null,
+    isDirty: () => stack.current !== saved,
+  };
 }
