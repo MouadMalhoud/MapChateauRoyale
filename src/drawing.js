@@ -11,8 +11,14 @@ const TOOLS = {
   arrow: { label: 'Flèche', width: 0.006, shape: true },
   rect: { label: 'Rectangle', width: 0.006, shape: true },
   ellipse: { label: 'Ellipse', width: 0.006, shape: true },
+  text: { label: 'Texte', width: 0.002, shape: true },
   [ERASER]: { label: 'Gomme' },
 };
+// Texte : tailles en fraction de la largeur de l'image ; contour contrasté pour rester lisible sur les photos.
+const TEXT_SIZE = 0.025;
+const TEXT_MIN_WIDTH = 0.2;
+const LINE_HEIGHT = 1.25;
+const contrast = (color) => (['#FFC20E', '#FFFFFF'].includes(color) ? '#111111' : '#FFFFFF');
 const ERASER_RADIUS = 0.015;
 const ARROW_HEAD = 0.025;
 const ELLIPSE_STEPS = 48;
@@ -20,8 +26,10 @@ const round = (value) => Math.round(value * 10000) / 10000;
 
 // Un trait = { tool, color, points } ; les anciens traits sans `tool` sont des traits de crayon.
 // `outline` le convertit en suite de points à relier : sert au rendu ET à la gomme.
+const rectOutline = ([a, b]) => [a, [b[0], a[1]], b, [a[0], b[1]], a];
 const OUTLINES = {
-  rect: ([a, b]) => [a, [b[0], a[1]], b, [a[0], b[1]], a],
+  rect: rectOutline,
+  text: rectOutline, // aperçu de la zone pendant qu'on la trace
   ellipse: ([a, b]) =>
     Array.from({ length: ELLIPSE_STEPS + 1 }, (_, i) => {
       const angle = (i / ELLIPSE_STEPS) * 2 * Math.PI;
@@ -57,9 +65,13 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
   let tool = 'pen';
   let current = null; // trait en cours de tracé
   let working = null; // traits restants pendant un geste de gomme
+  let input = null; // saisie de texte ouverte : { node, stroke }
 
   const handlers = {
     onPointerDown: (event) => {
+      // Empêche le navigateur (surtout au tactile) de retirer le focus de la zone de saisie.
+      if (input || tool === 'text') event.preventDefault();
+      if (input) return closeText(true); // un clic ailleurs valide
       canvas.setPointerCapture(event.pointerId);
       const point = toPoint(event);
       if (tool === ERASER) {
@@ -99,7 +111,45 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     });
   };
 
+  // Découpe le texte à la largeur de la zone (au dernier espace, sinon en plein mot) et mesure son encombrement.
+  const layoutText = ({ text, points }) => {
+    const [start, end] = points.map(scale);
+    const size = TEXT_SIZE * canvas.width;
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    const lines = text.split('\n').flatMap((paragraph) => {
+      const wrapped = [];
+      let line = '';
+      for (const char of paragraph) {
+        line += char;
+        if (line.length === 1 || ctx.measureText(line).width <= end[0] - start[0]) continue;
+        const cut = line.lastIndexOf(' ') + 1 || line.length - 1;
+        wrapped.push(line.slice(0, cut));
+        line = line.slice(cut);
+      }
+      return [...wrapped, line];
+    });
+    const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    return { start, size, lines, width, lineHeight: size * LINE_HEIGHT };
+  };
+
+  const drawText = (stroke) => {
+    ctx.save();
+    const { start, size, lines, lineHeight } = layoutText(stroke);
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size * 0.18;
+    ctx.strokeStyle = contrast(stroke.color);
+    ctx.fillStyle = stroke.color;
+    lines.forEach((line, index) => {
+      const y = start[1] + (index + 0.5) * lineHeight;
+      ctx.strokeText(line, start[0], y);
+      ctx.fillText(line, start[0], y);
+    });
+    ctx.restore();
+  };
+
   const drawStroke = (stroke) => {
+    if (stroke.text) return drawText(stroke);
     const { name, width, alpha = 1, cap = 'round' } = toolOf(stroke);
     const [first, ...rest] = outline(stroke).map(scale);
     ctx.save();
@@ -127,6 +177,11 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     const target = scale(point);
     const radius = ERASER_RADIUS * canvas.width;
     const touched = (stroke) => {
+      if (stroke.text) {
+        const { start, lines, width, lineHeight } = layoutText(stroke);
+        const inside = (value, from, length) => value >= from - radius && value <= from + length + radius;
+        return inside(target[0], start[0], width) && inside(target[1], start[1], lines.length * lineHeight);
+      }
       const points = outline(stroke).map(scale);
       return points.some((p, i) => distanceToSegment(target, points[Math.max(i - 1, 0)], p) <= radius);
     };
@@ -138,6 +193,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
 
   // Fin d'un geste (tracé ou gomme) : un seul pas d'historique undo/redo.
   const finishStroke = () => {
+    if (current?.tool === 'text') return openText(current);
     const drawn = current && !(TOOLS[current.tool].shape && isDegenerate(current)) ? [...stack.current, current] : null;
     const result = drawn ?? working;
     current = null;
@@ -145,6 +201,51 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     if (result && result !== stack.current) stack.push(result);
     refresh();
   };
+
+  // ── Saisie de texte : un champ posé sur la zone tracée ──
+  const placeText = () => {
+    if (!input) return;
+    const { node, stroke: { points: [a, b] } } = input;
+    Object.assign(node.style, {
+      left: `${a[0] * image.clientWidth}px`,
+      top: `${a[1] * image.clientHeight}px`,
+      width: `${(b[0] - a[0]) * image.clientWidth}px`,
+      fontSize: `${TEXT_SIZE * image.clientWidth}px`,
+      height: 'auto',
+    });
+    node.style.height = `${Math.max(node.scrollHeight, (b[1] - a[1]) * image.clientHeight)}px`;
+  };
+
+  const openText = ({ color, points: [a, b] }) => {
+    current = null;
+    const width = Math.max(Math.abs(b[0] - a[0]), TEXT_MIN_WIDTH);
+    const left = Math.max(0, Math.min(a[0], b[0], 1 - width));
+    const top = Math.max(0, Math.min(a[1], b[1], 0.95));
+    const node = el('textarea', {
+      class: 'text-input',
+      style: { color, textShadow: `0 0 3px ${contrast(color)}` },
+      onInput: () => (placeText(), refresh()),
+      onBlur: () => closeText(true),
+      onKeydown: (event) => event.key === 'Escape' && closeText(false),
+    });
+    input = { node, stroke: { tool: 'text', color, points: [[left, top], [round(left + width), Math.max(a[1], b[1])]] } };
+    canvas.after(node);
+    placeText();
+    node.focus();
+    render();
+  };
+
+  function closeText(keep) {
+    if (!input) return;
+    const { node, stroke } = input;
+    input = null; // avant remove() : retirer le champ déclenche « blur »
+    node.remove();
+    const text = node.value.trimEnd();
+    if (keep && text) stack.push([...stack.current, { ...stroke, text }]);
+    refresh();
+  }
+
+  const isDirty = () => stack.current !== saved || Boolean(input?.node.value.trim());
 
   // Le canvas épouse la taille affichée de l'image (résolution écran incluse).
   new ResizeObserver(() => {
@@ -154,6 +255,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     canvas.width = image.clientWidth * ratio;
     canvas.height = image.clientHeight * ratio;
     render();
+    placeText();
   }).observe(image);
 
   // ── Barre d'outils ──
@@ -176,6 +278,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
   const undoButton = el('button', { class: 'btn', onClick: () => (stack.undo(), refresh()) }, 'Annuler');
   const redoButton = el('button', { class: 'btn', onClick: () => (stack.redo(), refresh()) }, 'Rétablir');
   const commit = async () => {
+    closeText(true);
     await save(stack.current);
     saved = stack.current;
     refresh();
@@ -188,7 +291,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
     canvas.classList.toggle('erasing', tool === ERASER);
     undoButton.disabled = !stack.canUndo;
     redoButton.disabled = !stack.canRedo;
-    saveButton.disabled = stack.current === saved;
+    saveButton.disabled = !isDirty();
     saveButton.textContent = saveButton.disabled ? 'Dessin enregistré ✓' : 'Enregistrer le dessin';
     render();
   }
@@ -225,7 +328,7 @@ export function createDrawingEditor({ image, layers, memberId, editable, save })
         )
       : null,
     layerList: layerToggles.length ? el('div', { class: 'layers' }, editable ? 'Calques des autres :' : 'Calques :', ...layerToggles) : null,
-    isDirty: () => stack.current !== saved,
+    isDirty,
     commit,
   };
 }

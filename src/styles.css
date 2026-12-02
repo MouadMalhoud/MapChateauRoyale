@@ -80,6 +80,7 @@ time { margin-left: 0.5rem; font-size: 0.8rem; color: var(--muted); }
 .stage canvas { position: absolute; top: 0; left: 0; touch-action: none; cursor: crosshair; }
 .stage canvas.erasing, .plan canvas.erasing { cursor: cell; }
 canvas.readonly { pointer-events: none; }
+.text-input { position: absolute; z-index: 3; padding: 0; border: 0; outline: 1px dashed var(--teal); background: none; font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25; overflow: hidden; resize: none; }
 .sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; height: max(var(--viewport-h), 420px); min-height: 0; }
 .toolbar { display: flex; flex-direction: column; gap: 0.4rem; }
 .tool-row, .layers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
